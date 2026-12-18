@@ -228,7 +228,7 @@ fn tof_equation(x: f64, t0: f64, ll: f64, m: u32) -> f64 {
 
 /// Time of flight equation with externally computed y.
 fn tof_equation_y(x: f64, y: f64, t0: f64, ll: f64, m: u32) -> f64 {
-    let t_ = if m == 0 && x.powi(2) > 0.6 && x.powi(2) < 1.4 {
+    let t_ = if m == 0 && x > 0.6_f64.sqrt() && x < 1.4_f64.sqrt() {
         let eta = y - ll * x;
         let s_1 = (1.0 - ll - x * eta) * 0.5;
         let q = 4.0 / 3.0 * hyp2f1b(s_1);
@@ -442,6 +442,7 @@ pub fn householder(
 mod ut_lambert_izzo {
     use super::{LambertInput, TransferKind, izzo};
     use crate::linalg::Vector3;
+    use anise::constants::frames::{EARTH_J2000, SUN_J2000};
     use anise::prelude::{Frame, Orbit};
     use hifitime::{Epoch, Unit};
 
@@ -660,5 +661,25 @@ mod ut_lambert_izzo {
             (auto.v_init_km_s - long.v_init_km_s).norm() > 1e-3,
             "Auto should differ from LongWay for short-arc geometry",
         );
+    }
+
+    #[test]
+    fn test_lambert_izzo_near_full_revolution() {
+        // ESA GTOP Cassini1 Venus-Venus leg mirrored in y, so the 360 deg transfer is retrograde.
+        // Reference from lamberthub 1.0.0 (izzo2015).
+        let sun = SUN_J2000.with_mu_km3_s2(1.32712440018e11);
+        let t0 = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let t1 = t0 + Unit::Day * 449.0;
+
+        let initial = Orbit::from_position(-35_554_348.96, 102_574_987.13, 648_696.82, t0, sun);
+        let final_ = Orbit::from_position(-35_568_329.92, 102_569_794.95, 650_816.25, t1, sun);
+        let input = LambertInput::from_planetary_states(initial, final_).unwrap();
+
+        let sol = izzo(input, TransferKind::LongWay).unwrap();
+
+        let exp_vi = Vector3::new(37.949220907084865, 14.091182518978627, -5.752784560262456);
+        let exp_vf = Vector3::new(37.94786204618514, 14.095101989215824, -5.752759731930187);
+        assert!((sol.v_init_km_s - exp_vi).norm() < 1e-10);
+        assert!((sol.v_final_km_s - exp_vf).norm() < 1e-10);
     }
 }
