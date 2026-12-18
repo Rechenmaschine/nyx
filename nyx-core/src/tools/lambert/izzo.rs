@@ -63,16 +63,17 @@ pub fn izzo(input: LambertInput, kind: TransferKind) -> Result<LambertSolution, 
     let mut i_h = i_r1.cross(&i_r2);
     i_h /= i_h.norm(); // Ensure normalization
 
+    // Geometry of the problem
+    let lambda = 1.0 - c_norm / s;
+    let mut m_lambda = lambda.sqrt();
+
     // Normalize orientation so i_h points along +z, matching the
     // lamberthub reference. The user's prograde/retrograde choice is
     // then applied on its own, decoupled from ECI-frame parity.
     if i_h.z < 0.0 {
         i_h = -i_h;
+        m_lambda = -m_lambda;
     }
-
-    // Geometry of the problem
-    let lambda = 1.0 - c_norm / s;
-    let mut m_lambda = lambda.sqrt();
 
     let revs = match kind {
         TransferKind::NRevs(n) => n.into(),
@@ -661,6 +662,25 @@ mod ut_lambert_izzo {
             (auto.v_init_km_s - long.v_init_km_s).norm() > 1e-3,
             "Auto should differ from LongWay for short-arc geometry",
         );
+    }
+
+    #[test]
+    fn test_lambert_izzo_prograde_long_arc() {
+        // Vallado, Example 7-1, long way, mirrored in y: a prograde 320 deg transfer.
+        let eme2k = EARTH_J2000.with_mu_km3_s2(3.98600433e5);
+        let t0 = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let t1 = t0 + Unit::Minute * 76.0;
+
+        let initial = Orbit::from_position(15945.34, 0.0, 0.0, t0, eme2k);
+        let final_ = Orbit::from_position(12214.83899, -10249.46731, 0.0, t1, eme2k);
+        let input = LambertInput::from_planetary_states(initial, final_).unwrap();
+
+        let sol = izzo(input, TransferKind::ShortWay).unwrap();
+
+        let exp_vi = Vector3::new(-3.811158, 2.003854, 0.0);
+        let exp_vf = Vector3::new(4.207569, -0.914724, 0.0);
+        assert!((sol.v_init_km_s - exp_vi).norm() < 1e-5);
+        assert!((sol.v_final_km_s - exp_vf).norm() < 1e-5);
     }
 
     #[test]
